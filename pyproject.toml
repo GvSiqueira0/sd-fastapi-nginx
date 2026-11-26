@@ -1,10 +1,12 @@
 [project]
 name = "projeto-sd-nginx"
-version = "0.2.0"
-description = "API FastAPI organizada em pacotes, publicada atrás de um proxy reverso Nginx"
+version = "0.3.0"
+description = "API FastAPI organizada em pacotes, atrás de um proxy reverso Nginx e observada com Prometheus + Grafana"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
+    "prometheus-client>=0.20",
+    "loguru>=0.7",
 ]

@@ -1,4 +1,4 @@
-# API de Registros com FastAPI + Nginx (proxy reverso)
+# API de Registros com FastAPI + Nginx (proxy reverso) + Observabilidade
 
 Atividade complementar de **Sistemas Distribuídos**: continuação do projeto da aula anterior.
 
@@ -8,6 +8,7 @@ O que foi feito nesta etapa:
 
 1. **Código separado em pacotes por responsabilidade:** rotas, contratos de dados, acesso ao banco e infraestrutura.
 2. **Nginx na frente da aplicação:** funciona como proxy reverso e faz o rate limiting, os cabeçalhos de segurança e as respostas de erro padronizadas. O Uvicorn fica isolado em `127.0.0.1:8000`.
+3. **Observabilidade (atividade guiada):** métricas e logs na API (`prometheus-client` + `loguru`), endpoint `/metrics`, Prometheus coletando as métricas e Grafana com um dashboard de vazão, taxa de erros (4xx e 5xx) e latência média. Tudo sobe com `docker compose`. Veja a [seção 4](#4-observabilidade-prometheus--grafana).
 
 ---
 
@@ -20,7 +21,8 @@ sd-fastapi-nginx/
 │   ├── main.py                  # Ponto de entrada, middlewares e registro de rotas
 │   ├── core/
 │   │   ├── __init__.py
-│   │   └── database.py          # Conexão SQLite e inicialização do banco
+│   │   ├── database.py          # Conexão SQLite e inicialização do banco
+│   │   └── observability.py     # Métricas Prometheus, logs Loguru e endpoint /metrics
 │   ├── schemas/
 │   │   ├── __init__.py
 │   │   └── registro.py          # Modelos Pydantic (validação de dados)
@@ -31,11 +33,22 @@ sd-fastapi-nginx/
 │       ├── __init__.py          # Junta os routers (controladores modulares)
 │       └── routes/
 │           ├── __init__.py
-│           └── registros.py     # Endpoints /registros (@router)
+│           ├── registros.py     # Endpoints /registros (@router)
+│           └── diagnostico.py   # Endpoints para simular erro 500 e lentidão
 ├── nginx/
-│   └── fastapi.conf             # Configuração do Nginx (proxy reverso)
+│   ├── fastapi.conf             # Configuração do Nginx (proxy reverso, rodando local)
+│   └── fastapi.docker.conf      # Mesma configuração, para o docker-compose
+├── prometheus/
+│   └── prometheus.yml           # Alvos e intervalo de coleta do Prometheus
+├── grafana/
+│   ├── provisioning/            # Datasource e dashboards carregados automaticamente
+│   └── dashboards/
+│       └── api-observabilidade.json  # Dashboard: vazão, erros e latência
 ├── scripts/
-│   └── teste_rate_limit.py      # Script para testar o rate limiting
+│   ├── teste_rate_limit.py      # Script para testar o rate limiting
+│   └── teste_carga.py           # Teste de carga para alimentar o dashboard
+├── Dockerfile                   # Imagem da API
+├── docker-compose.yml           # API + Nginx + Prometheus + Grafana
 ├── pyproject.toml
 ├── requirements.txt
 └── README.md
@@ -56,6 +69,9 @@ Rota (api/routes)  →  Repository (repositories)  →  Banco (core/database)
 | GET    | `/`                | Mensagem de status                          |
 | GET    | `/health`          | Health check da API                         |
 | GET    | `/info`            | Mostra se a requisição passou pelo Nginx    |
+| GET    | `/metrics`         | Métricas no formato Prometheus              |
+| GET    | `/diagnostico/erro`| Simula um erro 500 (testar observabilidade) |
+| GET    | `/diagnostico/lento?ms=500` | Simula uma resposta lenta          |
 | GET    | `/registros`       | Lista registros (`?limite=` e `?offset=`)   |
 | GET    | `/registros/{id}`  | Busca um registro                           |
 | POST   | `/registros`       | Cria um registro                            |
@@ -289,10 +305,167 @@ Se uma das instâncias cair, o Nginx passa a mandar tudo para a outra. Isso é *
 
 ---
 
-## 4. Referências
+## 4. Observabilidade (Prometheus + Grafana)
+
+Observabilidade é a capacidade de entender o que está acontecendo dentro do sistema olhando para o que ele produz por fora. Aqui usamos dois desses sinais:
+
+- **Métricas:** números agregados ao longo do tempo (quantas requisições, quantos erros, quanto tempo levaram). São coletadas pelo **Prometheus** e desenhadas no **Grafana**.
+- **Logs:** um registro de cada evento (cada requisição, cada erro), gerado com o **Loguru**.
+
+### 4.1 Arquitetura
+
+```
+                                    rede interna do Docker (docker compose)
+ ┌─────────┐  :8080  ┌────────┐       ┌───────────────────────────┐
+ │ Cliente │────────▶│ NGINX  │──────▶│  API FastAPI  (api:8000)  │──▶ SQLite (volume)
+ └─────────┘         └────────┘       │  • middleware de métricas │
+                     /metrics → 403   │  • logs com Loguru ───────┼──▶ stdout + logs/api.log
+                                      │  • GET /metrics           │
+                                      └─────────────▲─────────────┘
+                                                    │ scrape a cada 5s (pull)
+                                      ┌─────────────┴─────────────┐
+                                      │  Prometheus  (:9090)      │  guarda as séries temporais
+                                      └─────────────▲─────────────┘
+                                                    │ consultas PromQL
+ ┌─────────┐  :3000                 ┌───────────────┴───────────┐
+ │ Usuário │──────────────────────▶ │  Grafana  (:3000)         │  dashboard provisionado
+ └─────────┘                        └───────────────────────────┘
+```
+
+| Serviço      | Imagem                     | Porta | Papel |
+|--------------|----------------------------|-------|-------|
+| `api`        | build do `Dockerfile`      | 8000 (só localhost) | API FastAPI instrumentada |
+| `nginx`      | `nginx:1.27-alpine`        | 8080  | Proxy reverso (porta pública). Bloqueia `/metrics` para quem vem de fora |
+| `prometheus` | `prom/prometheus:v2.54.1`  | 9090  | Lê `http://api:8000/metrics` a cada 5 s e armazena as séries |
+| `grafana`    | `grafana/grafana:11.2.0`   | 3000  | Visualização. Datasource e dashboard já vêm configurados |
+
+O Prometheus trabalha no modelo **pull**: é ele que vai até a API buscar as métricas. A API só precisa expor o endpoint `/metrics`. Como a coleta acontece pela rede interna do Docker, o `/metrics` não precisa ficar aberto ao público, e o Nginx devolve 403 para essa rota.
+
+### 4.2 Etapa 1: instrumentação da API
+
+Tudo fica em [`app/core/observability.py`](app/core/observability.py) e é ligado no `main.py` com `instrumentar(app)`.
+
+Um **middleware** mede toda requisição que passa pela API e alimenta estas métricas:
+
+| Métrica | Tipo | Labels | Para que serve |
+|---|---|---|---|
+| `http_requests_total` | Counter | `method`, `path`, `status` | Vazão e taxa de erros |
+| `http_request_duration_seconds` | Histogram | `method`, `path` | Latência média e percentis (p95) |
+| `http_requests_in_progress` | Gauge | `method` | Requisições sendo atendidas agora |
+| `http_exceptions_total` | Counter | `path`, `exception` | Exceções não tratadas (viram 500) |
+
+Detalhe importante: o label `path` usa o **modelo da rota** (`/registros/{registro_id}`) e não o caminho real (`/registros/42`). Se cada ID virasse uma série nova, o Prometheus ficaria com milhares de séries (problema conhecido como *alta cardinalidade*). As chamadas ao próprio `/metrics` não entram na contagem.
+
+Os **logs** usam o Loguru. Cada requisição gera uma linha com método, rota, status, duração e IP do cliente. O nível muda conforme o resultado (`INFO` para 2xx/3xx, `WARNING` para 4xx, `ERROR` para 5xx, com o stack trace quando há exceção). Os logs do Uvicorn também passam pelo Loguru, então tudo sai no mesmo formato:
+
+```
+2026-11-26 15:40:02.118 | INFO     | api-1 | GET /registros -> 200 em 3.41 ms (cliente 172.18.0.1)
+2026-11-26 15:40:02.305 | WARNING  | api-1 | GET /registros/999999 -> 404 em 2.10 ms (cliente 172.18.0.1)
+2026-11-26 15:40:02.511 | ERROR    | api-1 | GET /diagnostico/erro -> 500 em 4.87 ms (cliente 172.18.0.1)
+```
+
+Variáveis de ambiente dos logs:
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `LOG_LEVEL` | `INFO` | Nível mínimo |
+| `LOG_JSON` | `false` | `true` gera uma linha JSON por log (pronto para Loki, ELK etc.) |
+| `LOG_FILE` | `logs/api.log` | Arquivo com rotação a cada 5 MB (mantém os 5 últimos) |
+
+Exemplo do `/metrics`:
+
+```
+# HELP http_requests_total Total de requisições HTTP atendidas pela API
+# TYPE http_requests_total counter
+http_requests_total{method="GET",path="/registros",status="200"} 152.0
+http_requests_total{method="GET",path="/registros/{registro_id}",status="404"} 17.0
+# HELP http_request_duration_seconds Tempo de resposta das requisições HTTP, em segundos
+# TYPE http_request_duration_seconds histogram
+http_request_duration_seconds_bucket{le="0.005",method="GET",path="/registros"} 140.0
+...
+```
+
+### 4.3 Etapa 2: orquestração com Docker Compose
+
+Arquivos envolvidos:
+
+- [`Dockerfile`](Dockerfile): imagem da API (Python 3.12 slim).
+- [`docker-compose.yml`](docker-compose.yml): sobe os 4 serviços na mesma rede e define as portas e os volumes.
+- [`prometheus/prometheus.yml`](prometheus/prometheus.yml): diz ao Prometheus para coletar `api:8000/metrics` a cada 5 s (`job_name: fastapi`).
+- [`grafana/provisioning/`](grafana/provisioning): cadastra o Prometheus como datasource e carrega o dashboard automaticamente, sem clique manual.
+
+**Subindo no GitHub Codespaces** (não precisa instalar nada):
+
+1. No GitHub, clique em **Code → Codespaces → Create codespace on main**.
+2. No terminal do Codespace:
+
+   ```bash
+   docker compose up -d --build
+   docker compose ps          # os 4 serviços devem estar "running"
+   ```
+
+3. Abra a aba **Ports** (Portas) do VS Code. As portas 8080, 9090 e 3000 aparecem lá. Clique no ícone de globo para abrir cada uma no navegador.
+
+**Subindo na máquina local** (com Docker Desktop): os mesmos comandos. Depois acesse:
+
+| O quê | URL |
+|---|---|
+| API pelo Nginx (Swagger) | <http://localhost:8080/docs> |
+| Métricas da API | <http://localhost:8000/metrics> |
+| Prometheus → Targets (o `fastapi` deve estar **UP**) | <http://localhost:9090/targets> |
+| Grafana (login `admin` / `admin`) | <http://localhost:3000> |
+
+Para parar: `docker compose down` (adicione `-v` para apagar banco, métricas e configurações do Grafana).
+
+> **Alternativa: Grafana Cloud.** Em vez do Grafana local, dá para usar o plano gratuito do Grafana Cloud: crie o stack, pegue a URL de *remote write* e o token em *Connections → Prometheus*, e acrescente um bloco `remote_write` no `prometheus.yml`. O dashboard pode ser importado pelo JSON em `grafana/dashboards/`.
+
+### 4.4 Etapa 3: dashboard no Grafana
+
+O dashboard **"API de Registros - Observabilidade"** (pasta *Sistemas Distribuídos*) já abre como página inicial do Grafana. O JSON dele foi gerado com ajuda de IA a partir da descrição dos três painéis pedidos, e as consultas PromQL foram conferidas uma a uma no Prometheus.
+
+| Painel | Consulta PromQL | Leitura |
+|---|---|---|
+| **Vazão** (req/s) | `sum(rate(http_requests_total{job="fastapi"}[$__rate_interval]))` | Requisições atendidas por segundo (total e por rota) |
+| **Taxa de erros 4xx** (%) | `100 * (sum(rate(http_requests_total{job="fastapi",status=~"4.."}[$__rate_interval])) or vector(0)) / sum(rate(http_requests_total{job="fastapi"}[$__rate_interval]))` | Erros causados pelo cliente (404, 422...) |
+| **Taxa de erros 5xx** (%) | mesma consulta com `status=~"5.."` | Falhas do servidor |
+| **Latência média** (s) | `sum(rate(http_request_duration_seconds_sum{job="fastapi"}[$__rate_interval])) / sum(rate(http_request_duration_seconds_count{job="fastapi"}[$__rate_interval]))` | Tempo médio de resposta. O painel também mostra o p95 com `histogram_quantile(0.95, ...)` |
+
+`rate()` transforma o contador (que só cresce) em "quantos por segundo". A latência média é a soma dos tempos dividida pela quantidade de requisições no mesmo intervalo. Esses três painéis cobrem três dos "quatro sinais de ouro" do SRE do Google: **tráfego**, **erros** e **latência** (o quarto é saturação).
+
+### 4.5 Etapa opcional: teste de carga e validação
+
+Com a stack de pé, rode o teste de carga (só usa a biblioteca padrão do Python):
+
+```bash
+python scripts/teste_carga.py 120 10     # 120 segundos, 10 usuários simultâneos
+```
+
+O script mistura requisições de sucesso, 404, 422, erros 500 (`/diagnostico/erro`) e respostas lentas (`/diagnostico/lento`) e, no fim, imprime o total por status e a latência média. Para validar, compare esse resumo com o dashboard:
+
+- a **vazão** no Grafana deve bater com o "~X req/s" do script;
+- a **taxa de 5xx** deve ficar perto dos ~3% de `/diagnostico/erro`, e a de **4xx** perto dos ~13% (404 + 422);
+- ao chamar `/diagnostico/lento?ms=2000` algumas vezes, a **latência** sobe visivelmente.
+
+O teste vai direto na porta 8000 de propósito: se passar pelo Nginx (`http://localhost:8080`), o rate limit de 10 req/s devolve 429 **antes** de a requisição chegar à API, e esses 429 não aparecem nas métricas da API (ficam só no log do Nginx).
+
+Consultas úteis para explorar no Prometheus (<http://localhost:9090/graph>):
+
+```promql
+sum by (status) (rate(http_requests_total[1m]))          # vazão separada por status
+topk(5, sum by (path) (rate(http_requests_total[5m])))     # rotas mais acessadas
+http_requests_in_progress                                  # requisições em andamento
+increase(http_exceptions_total[15m])                       # exceções nos últimos 15 min
+```
+
+## 5. Referências
 
 - NGINX Reverse Proxy Guide: <https://docs.nginx.com/nginx/admin-guide/web-server/reverse-proxy/>
 - FastAPI: Behind a Proxy: <https://fastapi.tiangolo.com/advanced/behind-a-proxy/>
 - FastAPI: Server Workers: <https://fastapi.tiangolo.com/deployment/server-workers/>
 - NGINX Rate Limiting: <https://www.nginx.com/blog/rate-limiting-nginx/>
+- Prometheus: Overview e boas práticas de nomes de métricas: <https://prometheus.io/docs/introduction/overview/> · <https://prometheus.io/docs/practices/naming/>
+- prometheus-client (Python): <https://prometheus.github.io/client_python/>
+- Loguru: <https://loguru.readthedocs.io/>
+- Grafana: Provisioning: <https://grafana.com/docs/grafana/latest/administration/provisioning/>
+- Google SRE Book, cap. 6 "Monitoring Distributed Systems" (os quatro sinais de ouro): <https://sre.google/sre-book/monitoring-distributed-systems/>
 - TANENBAUM, A. S.; VAN STEEN, M. *Sistemas Distribuídos: Princípios e Paradigmas*. 2. ed. São Paulo: Pearson Prentice Hall, 2007. (Arquitetura de software, middleware e servidores proxy)

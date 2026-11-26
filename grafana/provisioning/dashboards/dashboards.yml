@@ -1,0 +1,12 @@
+# Carrega automaticamente os dashboards (JSON) da pasta /var/lib/grafana/dashboards
+apiVersion: 1
+
+providers:
+  - name: api-registros
+    folder: Sistemas Distribuídos
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

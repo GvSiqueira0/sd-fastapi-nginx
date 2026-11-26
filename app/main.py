@@ -5,24 +5,30 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from loguru import logger
 
 from app.api import api_router
 from app.core.database import init_db
+from app.core.observability import configurar_logs, instrumentar
 
 # Nome da instância (útil para ver o balanceamento de carga do Nginx funcionando)
 INSTANCIA = os.getenv("INSTANCIA", f"pid-{os.getpid()}")
+
+configurar_logs()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()  # cria as tabelas na subida
+    logger.info("API iniciada (instância {}) - métricas em /metrics", INSTANCIA)
     yield
+    logger.info("API finalizada")
 
 
 app = FastAPI(
     title="API de Registros – Sistemas Distribuídos",
-    description="FastAPI + Uvicorn atrás de um proxy reverso Nginx.",
-    version="0.2.0",
+    description="FastAPI + Uvicorn atrás de um proxy reverso Nginx, com observabilidade (Prometheus + Grafana).",
+    version="0.3.0",
     lifespan=lifespan,
 )
 
@@ -37,9 +43,13 @@ async def tempo_de_processamento(request: Request, call_next):
     return response
 
 
+# Métricas Prometheus + logs Loguru (middleware de medição e endpoint GET /metrics)
+instrumentar(app)
+
+
 @app.get("/", tags=["Status"])
 def raiz():
-    return {"mensagem": "API no ar", "docs": "/docs"}
+    return {"mensagem": "API no ar", "docs": "/docs", "metricas": "/metrics"}
 
 
 @app.get("/health", tags=["Status"])

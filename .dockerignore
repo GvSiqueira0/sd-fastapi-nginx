@@ -1,0 +1,11 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+*.db
+logs
+grafana
+prometheus
+nginx
+scripts
