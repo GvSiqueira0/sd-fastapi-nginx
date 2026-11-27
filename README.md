@@ -2,7 +2,15 @@
 
 Atividade complementar de **Sistemas Distribuídos**: continuação do projeto da aula anterior.
 
-**Aluno:** João Vitor Fonseca Matos
+**Integrantes do grupo:**
+
+- Daniel Fernandes
+- Gabriel Siqueira
+- Gustavo Ferreira
+- Gustavo Teixeira
+- João Vitor Fonseca Matos
+- Mateus Aguiar
+- Vinicius Marques
 
 O que foi feito nesta etapa:
 
