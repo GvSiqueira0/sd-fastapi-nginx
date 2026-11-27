@@ -10,6 +10,7 @@ Atividade complementar de **Sistemas Distribuídos**: continuação do projeto d
 - Gustavo Teixeira
 - João Vitor Fonseca Matos
 - Mateus Aguiar
+- Pedro Rufino
 - Vinicius Marques
 
 O que foi feito nesta etapa:
