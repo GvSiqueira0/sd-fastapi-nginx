@@ -1,4 +1,4 @@
-fastapi>=0.115
+fastapi>=0.115,<0.116
 uvicorn[standard]>=0.30
 prometheus-client>=0.20
 loguru>=0.7

@@ -113,7 +113,7 @@ Regras de validação: `titulo` é obrigatório (1 a 120 caracteres) e `descrica
 
 ### Vídeo de demonstração
 
-▶️ **Vídeo (até 5 min):** COLE_AQUI_O_LINK_DO_VIDEO
+▶️ **Vídeo (até 5 min):** [Assistir ao vídeo de demonstração (MP4, 2 min 27 s)](docs/video_demonstracao_A3.mp4)
 
 ### Artigo
 

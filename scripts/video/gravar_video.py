@@ -190,11 +190,7 @@ def main():
         shutil.rmtree(TMP)
     TMP.mkdir(parents=True)
 
-    # Teste de carga em segundo plano para o Grafana ter dados quando chegar a vez dele
-    carga = subprocess.Popen(
-        [sys.executable, "scripts/teste_carga.py", "150", "5"], cwd=RAIZ,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+    carga = None
 
     with sync_playwright() as p:
         navegador = p.chromium.launch()
@@ -217,6 +213,11 @@ def main():
               segundos=8)
 
         cena_front(page)
+        # Teste de carga em segundo plano (depois do front-end, para nao poluir a lista)
+        carga = subprocess.Popen(
+            [sys.executable, "scripts/teste_carga.py", "120", "5"], cwd=RAIZ,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
         cena_swagger(page)
         saida_rate = cena_rate_limit(page)
         cena_api_fora(page)
