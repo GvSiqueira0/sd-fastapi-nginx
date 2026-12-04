@@ -1,6 +1,6 @@
 # API de Registros com FastAPI + Nginx (proxy reverso) + Observabilidade
 
-Atividade complementar de **Sistemas Distribuídos**: continuação do projeto da aula anterior.
+Projeto da **A3 – Entrega final** da unidade curricular **Sistemas Distribuídos e Mobile** (UniBH, prof. Fabrício Valadares).
 
 **Integrantes do grupo:**
 
@@ -21,6 +21,106 @@ O que foi feito nesta etapa:
 
 ---
 
+## Sobre a API (A3)
+
+### Propósito
+
+A **API de Registros** é um serviço REST para cadastrar, consultar, alterar e remover registros (anotações com título e descrição). O objetivo do projeto é mostrar, em uma aplicação pequena e completa, os conceitos de sistemas distribuídos vistos na disciplina:
+
+- comunicação cliente-servidor por HTTP, com os verbos **GET, POST, PUT e DELETE** e os códigos de status corretos;
+- código organizado em **múltiplas camadas** (rotas, validação, acesso a dados e infraestrutura);
+- **persistência** em banco de dados (SQLite);
+- **proxy reverso** (Nginx) com rate limiting, cabeçalhos de segurança e balanceamento de carga;
+- **observabilidade** com métricas (Prometheus), logs (Loguru) e dashboard (Grafana);
+- um **front-end web** que consome a API.
+
+### Tecnologias utilizadas
+
+| Camada | Tecnologia |
+|---|---|
+| Linguagem | Python 3.12 |
+| Framework da API | FastAPI + Uvicorn (ASGI) |
+| Validação de dados | Pydantic |
+| Banco de dados | SQLite (módulo `sqlite3` da biblioteca padrão) |
+| Documentação | Swagger UI / OpenAPI (gerado pelo FastAPI) |
+| Proxy reverso | Nginx 1.27 |
+| Observabilidade | prometheus-client, Loguru, Prometheus 2.54, Grafana 11.2 |
+| Front-end | HTML, CSS e JavaScript (Fetch API), sem framework |
+| Implantação | Docker e Docker Compose |
+
+### Como executar (resumo)
+
+```bash
+git clone https://github.com/fonseca1811/sd-fastapi-nginx.git
+cd sd-fastapi-nginx
+docker compose up -d --build
+```
+
+| O quê | Endereço |
+|---|---|
+| **Front-end** | <http://localhost:8080/app/> |
+| **Swagger (documentação interativa)** | <http://localhost:8080/docs> |
+| OpenAPI em JSON | <http://localhost:8080/openapi.json> |
+| Prometheus | <http://localhost:9090> |
+| Grafana (`admin` / `admin`) | <http://localhost:3000> |
+
+Sem Docker, veja a [seção 2](#2-rodando-a-api) (a API sobe em `http://127.0.0.1:8000`, com o Swagger em `http://127.0.0.1:8000/docs` e o front-end em `http://127.0.0.1:8000/app/`).
+
+### Front-end
+
+O front-end fica em [`app/frontend/index.html`](app/frontend/index.html) e é servido pela própria API na rota `/app/`. Ele lista os registros (GET), cadastra (POST), edita (PUT) e exclui (DELETE), e mostra no rodapé cada chamada feita à API com o código de status devolvido. Como é aberto pelo Nginx (porta 8080), todas as chamadas do navegador passam pelo proxy reverso antes de chegar ao FastAPI.
+
+### Forma de integração
+
+Qualquer cliente HTTP (navegador, aplicativo mobile, outro serviço, Postman, `curl`) pode usar a API enviando e recebendo **JSON** pela porta pública do Nginx (`8080`). Exemplo em JavaScript:
+
+```javascript
+// Criar um registro
+const resp = await fetch("http://localhost:8080/registros", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ titulo: "Estudar para a A3", descricao: "Revisar Nginx e Prometheus" }),
+});
+console.log(resp.status);        // 201
+console.log(await resp.json());  // { id: 1, titulo: "...", descricao: "...", criado_em: "..." }
+```
+
+Formato de um registro:
+
+```json
+{
+  "id": 1,
+  "titulo": "Estudar para a A3",
+  "descricao": "Revisar Nginx e Prometheus",
+  "criado_em": "2026-12-04 16:26:19"
+}
+```
+
+Regras de validação: `titulo` é obrigatório (1 a 120 caracteres) e `descricao` é opcional (até 500 caracteres). No `PUT`, os dois campos são opcionais e só o que for enviado é alterado.
+
+### Principais retornos
+
+| Código | Quando acontece | Exemplo de corpo |
+|---|---|---|
+| **200 OK** | GET, PUT e rotas de status com sucesso | o registro ou a lista de registros |
+| **201 Created** | `POST /registros` criou o registro | o registro criado, já com `id` |
+| **204 No Content** | `DELETE /registros/{id}` removeu o registro | sem corpo |
+| **404 Not Found** | o `id` informado não existe | `{"detail": "Registro não encontrado"}` |
+| **422 Unprocessable Entity** | corpo ou parâmetros inválidos (ex.: `titulo` vazio, `limite=0`) | `{"detail": [{"loc": ["body", "titulo"], "msg": "..."}]}` |
+| **429 Too Many Requests** | o Nginx barrou o excesso de requisições (rate limit) | `{"detail": "Muitas requisicoes. Tente novamente em instantes."}` |
+| **500 Internal Server Error** | erro inesperado no servidor (pode ser simulado em `/diagnostico/erro`) | `Internal Server Error` |
+| **503 Service Unavailable** | o Nginx não conseguiu falar com a API (API fora do ar) | `{"detail": "API indisponivel no momento."}` |
+
+### Vídeo de demonstração
+
+▶️ **Vídeo (até 5 min):** COLE_AQUI_O_LINK_DO_VIDEO
+
+### Artigo
+
+📄 [Artigo do projeto (PDF, modelo SBC)](docs/artigo_A3_sistemas_distribuidos.pdf)
+
+---
+
 ## 1. Estrutura do projeto
 
 ```
@@ -28,6 +128,8 @@ sd-fastapi-nginx/
 ├── app/
 │   ├── __init__.py
 │   ├── main.py                  # Ponto de entrada, middlewares e registro de rotas
+│   ├── frontend/
+│   │   └── index.html           # Front-end (HTML + JS) servido em /app/
 │   ├── core/
 │   │   ├── __init__.py
 │   │   ├── database.py          # Conexão SQLite e inicialização do banco
@@ -53,6 +155,8 @@ sd-fastapi-nginx/
 │   ├── provisioning/            # Datasource e dashboards carregados automaticamente
 │   └── dashboards/
 │       └── api-observabilidade.json  # Dashboard: vazão, erros e latência
+├── docs/
+│   └── artigo_A3_sistemas_distribuidos.pdf  # Artigo do projeto (modelo SBC)
 ├── scripts/
 │   ├── teste_rate_limit.py      # Script para testar o rate limiting
 │   └── teste_carga.py           # Teste de carga para alimentar o dashboard
@@ -76,6 +180,8 @@ Rota (api/routes)  →  Repository (repositories)  →  Banco (core/database)
 | Método | Rota               | Descrição                                   |
 |--------|--------------------|---------------------------------------------|
 | GET    | `/`                | Mensagem de status                          |
+| GET    | `/app/`            | Front-end web que consome a API             |
+| GET    | `/docs`            | Documentação Swagger (OpenAPI)              |
 | GET    | `/health`          | Health check da API                         |
 | GET    | `/info`            | Mostra se a requisição passou pelo Nginx    |
 | GET    | `/metrics`         | Métricas no formato Prometheus              |
