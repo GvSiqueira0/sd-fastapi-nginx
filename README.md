@@ -119,7 +119,7 @@ Regras de validação: `titulo` é obrigatório (1 a 120 caracteres) e `descrica
 
 ### Artigo
 
-📄 **Artigo (PDF, modelo SBC):** [Abrir no Google Drive](https://drive.google.com/file/d/1ojtTWk76O8VDRdu1MJkRBQxUqgleWN-3/view?usp=sharing) · cópia no repositório: [docs/artigo_A3_sistemas_distribuidos.pdf](docs/artigo_A3_sistemas_distribuidos.pdf)
+📄 **Artigo (PDF, modelo SBC):** [Abrir no Google Drive](https://drive.google.com/file/d/1JEfab4TcbOeEIWQXPQ_g62bUTlKnT9J9/view?usp=sharing) · cópia no repositório: [docs/artigo_A3_sistemas_distribuidos.pdf](docs/artigo_A3_sistemas_distribuidos.pdf)
 
 ---
 
