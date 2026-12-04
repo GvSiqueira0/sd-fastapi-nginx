@@ -12,7 +12,6 @@ Projeto da **A3 – Entrega final** da unidade curricular **Sistemas Distribuíd
 - Gustavo Teixeira
 - João Vitor Fonseca Matos
 - Mateus Aguiar
-- Pedro Rufino
 - Vinicius Marques
 
 O que foi feito nesta etapa:
