@@ -2,6 +2,8 @@
 
 Projeto da **A3 – Entrega final** da unidade curricular **Sistemas Distribuídos e Mobile** (UniBH, prof. Fabrício Valadares).
 
+**Grupo:** FisioLight
+
 **Integrantes do grupo:**
 
 - Daniel Fernandes
@@ -113,11 +115,11 @@ Regras de validação: `titulo` é obrigatório (1 a 120 caracteres) e `descrica
 
 ### Vídeo de demonstração
 
-▶️ **Vídeo (até 5 min):** [Assistir ao vídeo de demonstração (MP4, 2 min 27 s)](docs/video_demonstracao_A3.mp4)
+▶️ **Vídeo (até 5 min):** [Assistir no Google Drive](https://drive.google.com/file/d/15gJrfgdWNMiEvBG7BU8Ip1LWbRGJRQLa/view?usp=sharing) · cópia no repositório: [docs/video_demonstracao_A3.mp4](docs/video_demonstracao_A3.mp4)
 
 ### Artigo
 
-📄 [Artigo do projeto (PDF, modelo SBC)](docs/artigo_A3_sistemas_distribuidos.pdf)
+📄 **Artigo (PDF, modelo SBC):** [Abrir no Google Drive](https://drive.google.com/file/d/1ojtTWk76O8VDRdu1MJkRBQxUqgleWN-3/view?usp=sharing) · cópia no repositório: [docs/artigo_A3_sistemas_distribuidos.pdf](docs/artigo_A3_sistemas_distribuidos.pdf)
 
 ---
 
