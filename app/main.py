@@ -3,8 +3,10 @@
 import os
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.staticfiles import StaticFiles
 from loguru import logger
 
 from app.api import api_router
@@ -49,7 +51,7 @@ instrumentar(app)
 
 @app.get("/", tags=["Status"])
 def raiz():
-    return {"mensagem": "API no ar", "docs": "/docs", "metricas": "/metrics"}
+    return {"mensagem": "API no ar", "docs": "/docs", "frontend": "/app/", "metricas": "/metrics"}
 
 
 @app.get("/health", tags=["Status"])
@@ -72,3 +74,8 @@ def info(request: Request):
 
 
 app.include_router(api_router)
+
+# Front-end (HTML + JavaScript) servido pela própria API em /app.
+# Pelo Nginx: http://localhost:8080/app/  -> as chamadas do front passam pelo proxy reverso.
+FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
+app.mount("/app", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
