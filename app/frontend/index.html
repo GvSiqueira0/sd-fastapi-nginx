@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Registros – Front-end da API</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --texto: #1f2430; --suave: #667085;
+    --borda: #d9dde3; --primaria: #1d4ed8; --perigo: #c2410c; --ok: #15803d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--texto); }
+  header { background: var(--card); border-bottom: 1px solid var(--borda); padding: 16px 24px;
+           display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  header h1 { font-size: 1.15rem; margin: 0; }
+  header nav a { color: var(--primaria); text-decoration: none; margin-left: 16px; font-size: .9rem; }
+  main { max-width: 980px; margin: 24px auto; padding: 0 16px; display: grid; gap: 20px;
+         grid-template-columns: 320px 1fr; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--card); border: 1px solid var(--borda); border-radius: 8px; padding: 18px; }
+  h2 { font-size: 1rem; margin: 0 0 12px; }
+  label { display: block; font-size: .85rem; color: var(--suave); margin: 10px 0 4px; }
+  input, textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--borda); border-radius: 6px;
+                    font: inherit; }
+  textarea { min-height: 90px; resize: vertical; }
+  button { font: inherit; border-radius: 6px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--borda);
+           background: var(--card); }
+  button.primario { background: var(--primaria); border-color: var(--primaria); color: #fff; }
+  button.perigo { color: var(--perigo); }
+  .acoes { display: flex; gap: 8px; margin-top: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--borda); vertical-align: top; }
+  th { font-size: .8rem; color: var(--suave); font-weight: 600; }
+  td.botoes { white-space: nowrap; text-align: right; }
+  td.botoes button { padding: 4px 10px; font-size: .85rem; }
+  .vazio { color: var(--suave); text-align: center; padding: 24px; }
+  #log { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; background: #11151c; color: #d6dbe4;
+         border-radius: 6px; padding: 10px; max-height: 180px; overflow: auto; margin: 0; }
+  .s2 { color: #4ade80; } .s4 { color: #fbbf24; } .s5 { color: #f87171; }
+  .cab { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .cab h2 { margin: 0; }
+  .log-sec { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Registros · Sistemas Distribuídos (A3)</h1>
+  <nav>
+    <a href="/docs" target="_blank">Swagger</a>
+    <a href="/health" target="_blank">Health</a>
+  </nav>
+</header>
+
+<main>
+  <section>
+    <h2 id="titulo-form">Novo registro</h2>
+    <form id="form">
+      <input type="hidden" id="id">
+      <label for="titulo">Título *</label>
+      <input id="titulo" maxlength="120" required>
+      <label for="descricao">Descrição</label>
+      <textarea id="descricao" maxlength="500"></textarea>
+      <div class="acoes">
+        <button type="submit" class="primario" id="btn-salvar">Cadastrar (POST)</button>
+        <button type="button" id="btn-cancelar" hidden>Cancelar</button>
+      </div>
+    </form>
+  </section>
+
+  <section>
+    <div class="cab">
+      <h2>Registros salvos</h2>
+      <button type="button" id="btn-atualizar">Recarregar (GET)</button>
+    </div>
+    <table>
+      <thead><tr><th>ID</th><th>Título</th><th>Descrição</th><th>Criado em</th><th></th></tr></thead>
+      <tbody id="lista"></tbody>
+    </table>
+  </section>
+
+  <section class="log-sec">
+    <h2>Chamadas feitas à API</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script>
+  // O front-end é servido pela própria API (/app), então as chamadas usam caminhos relativos:
+  // passando pelo Nginx (porta 8080) elas também passam pelo proxy reverso.
+  const API = "/registros";
+  const $ = (id) => document.getElementById(id);
+
+  function registrarLog(metodo, url, status) {
+    const classe = status >= 500 ? "s5" : status >= 400 ? "s4" : "s2";
+    const hora = new Date().toLocaleTimeString("pt-BR");
+    const linha = document.createElement("div");
+    linha.innerHTML = `${hora}  ${metodo.padEnd(6)} ${url}  → <span class="${classe}">${status}</span>`;
+    $("log").prepend(linha);
+  }
+
+  async function chamar(metodo, url, corpo) {
+    const opcoes = { method: metodo, headers: {} };
+    if (corpo !== undefined) {
+      opcoes.headers["Content-Type"] = "application/json";
+      opcoes.body = JSON.stringify(corpo);
+    }
+    let resp;
+    try {
+      resp = await fetch(url, opcoes);
+    } catch (e) {
+      registrarLog(metodo, url, 0);
+      alert("Não foi possível falar com a API.");
+      throw e;
+    }
+    registrarLog(metodo, url, resp.status);
+    const dados = resp.status === 204 ? null : await resp.json().catch(() => null);
+    if (!resp.ok) {
+      const msg = dados && dados.detail ? JSON.stringify(dados.detail) : resp.statusText;
+      alert(`Erro ${resp.status}: ${msg}`);
+      throw new Error(msg);
+    }
+    return dados;
+  }
+
+  function texto(valor) {
+    const span = document.createElement("span");
+    span.textContent = valor ?? "";
+    return span.innerHTML;
+  }
+
+  async function carregar() {
+    const registros = await chamar("GET", API);
+    const corpo = $("lista");
+    if (!registros.length) {
+      corpo.innerHTML = '<tr><td colspan="5" class="vazio">Nenhum registro cadastrado.</td></tr>';
+      return;
+    }
+    corpo.innerHTML = registros.map((r) => `
+      <tr>
+        <td>${r.id}</td>
+        <td>${texto(r.titulo)}</td>
+        <td>${texto(r.descricao)}</td>
+        <td>${texto(r.criado_em)}</td>
+        <td class="botoes">
+          <button type="button" data-editar="${r.id}">Editar</button>
+          <button type="button" class="perigo" data-remover="${r.id}">Excluir</button>
+        </td>
+      </tr>`).join("");
+  }
+
+  function limparFormulario() {
+    $("form").reset();
+    $("id").value = "";
+    $("titulo-form").textContent = "Novo registro";
+    $("btn-salvar").textContent = "Cadastrar (POST)";
+    $("btn-cancelar").hidden = true;
+  }
+
+  async function editar(id) {
+    const r = await chamar("GET", `${API}/${id}`);
+    $("id").value = r.id;
+    $("titulo").value = r.titulo;
+    $("descricao").value = r.descricao ?? "";
+    $("titulo-form").textContent = `Editando registro #${r.id}`;
+    $("btn-salvar").textContent = "Salvar alterações (PUT)";
+    $("btn-cancelar").hidden = false;
+    $("titulo").focus();
+  }
+
+  async function remover(id) {
+    if (!confirm(`Excluir o registro #${id}?`)) return;
+    await chamar("DELETE", `${API}/${id}`);
+    if ($("id").value === String(id)) limparFormulario();
+    await carregar();
+  }
+
+  $("form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const dados = { titulo: $("titulo").value.trim(), descricao: $("descricao").value.trim() || null };
+    const id = $("id").value;
+    if (id) {
+      await chamar("PUT", `${API}/${id}`, dados);
+    } else {
+      await chamar("POST", API, dados);
+    }
+    limparFormulario();
+    await carregar();
+  });
+
+  $("btn-cancelar").addEventListener("click", limparFormulario);
+  $("btn-atualizar").addEventListener("click", carregar);
+  $("lista").addEventListener("click", (ev) => {
+    const alvo = ev.target;
+    if (alvo.dataset.editar) editar(alvo.dataset.editar);
+    if (alvo.dataset.remover) remover(alvo.dataset.remover);
+  });
+
+  carregar();
+</script>
+</body>
+</html>
